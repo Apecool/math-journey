@@ -1,0 +1,6 @@
+induction principle	归纳原理：证 P(0)，再证 P(n) → P(n+1)，得 ∀n P(n)。Lean 中由 Nat.rec 给出	nat
+axiom	公理：不加证明接受为出发点的命题；公理系统的地基	logic
+theorem	定理：系统中的主要命题，附带完整证明（对照 lemma / corollary）	basics
+lemma	引理：为证定理服务的辅助命题；mathlib 的大部分内容是 lemma	basics
+kernel	Lean 内核：独立重查每条证明的最终裁判；只有 kernel-checked 的证明才算数	lean
+sorry	占位符：显式声明此处证明缺失；纪律红线——CI 中 sorry 数量只减不增	lean
