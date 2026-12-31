@@ -1,6 +1,90 @@
-induction principle	归纳原理：证 P(0)，再证 P(n) → P(n+1)，得 ∀n P(n)。Lean 中由 Nat.rec 给出	nat
-axiom	公理：不加证明接受为出发点的命题；公理系统的地基	logic
-theorem	定理：系统中的主要命题，附带完整证明（对照 lemma / corollary）	basics
-lemma	引理：为证定理服务的辅助命题；mathlib 的大部分内容是 lemma	basics
-kernel	Lean 内核：独立重查每条证明的最终裁判；只有 kernel-checked 的证明才算数	lean
-sorry	占位符：显式声明此处证明缺失；纪律红线——CI 中 sorry 数量只减不增	lean
+#math-vocab.txt —— Theorem Proving in Lean 4 ch1–3 Anki 牌组
+#导入方法：Anki → 文件 → 导入，选本文件。需要 Anki 2.1.55+（识别下面两行指令）。
+#格式：问<TAB>答；字段内换行用 <br>（导入时允许 HTML）。
+#separator:tab
+#html:true
+#
+# ── 一、Curry–Howard 对应 ──
+#
+Curry–Howard 总纲（一句话）	命题 = 类型，证明 = 项（程序）；证明检查 = 类型检查
+"命题 p 可证"在类型层面说什么？	类型 p 可居留：存在项 h : p
+p → q 对应什么类型？引入/消去规则各是什么？	函数类型。引入 = λ 抽象（tactic：intro），消去 = 应用（分离规则 modus ponens）
+p ∧ q 对应什么？引入/消去？	积类型（structure And）。引入 = 配对 ⟨hp, hq⟩，消去 = 投影 h.left / h.right
+p ∨ q 对应什么？引入/消去？	和类型（inductive Or）。引入 = 注入 Or.inl / Or.inr，消去 = Or.elim 分情况
+¬p 的真实身份是什么？	def Not p := p → False。否定是可 δ-展开的定义，不是原语；h : ¬p 是"喂 p 出 False"的函数
+⊤（True）对应什么？	恰一个构造子 True.intro；没有消去规则（零信息可提取）
+⊥（False）对应什么？	零构造子；消去 = False.elim : False → C（爆炸原理：荒谬推一切）
+p ↔ q 对应什么？字段名？	structure Iff：字段 mp : p → q 与 mpr : q → p；引入 = ⟨f, g⟩
+"引入规则"与"消去规则"在项层面分别是什么？	引入 = 构造该类型项的方式；消去 = 使用该类型项的方式。看 #print 的构造子列表就全知道了
+#
+# ── 二、tactic 语义 ──
+#
+intro 在类型层面做了什么？	Π-引入的反向：在账上记下 fun h =>，上下文加入 h : A，目标改为 B；要求目标 whnf 是 Π 类型（故能穿透 ¬）
+apply 与 exact 的差别？	apply f 只把 f 的结论与目标合一，剩余参数变新目标（倒推）；exact 要求整体类型定义相等、立即关闭目标（交卷）
+tactic 证明和 term 证明是什么关系？	同一个项。by intro h; apply And.intro 等最终 elaborate 成 fun p q h => ⟨h.right, h.left⟩，与手写 λ 版完全相同
+intro 对什么目标会失败？	非 Π 的目标（如 p ↔ q 直接 intro 报错）；需先 Iff.intro 或 constructor 展开一层
+show A from e 是什么？	term 级类型注解：声明 e 的期望类型为 A，用于引导 elaboration / 转换目标形状
+手上有 h : ¬¬p，构造上能取出 p 吗？	不能（¬ 是函数，没有解包 ¬¬p 的构造路径）；要用 Classical.byContradiction
+手上有 h : ¬p、目标 q，怎么办？	找 hp : p 喂 h 得 False，再 False.elim 爆炸到 q——否定永远当函数用
+#
+# ── 三、rfl 与定义相等 ──
+#
+rfl 检查的是什么相等？	定义相等：两边经 β/δ/ι/ζ/η（+证明无关）规约成同一个项；不归纳、不搜索
+ι-规约什么时候"卡住"（stuck）？	recursor 的递归参数是变量而非构造子形状时，计算无法继续，停在 stuck term
+Lean 4 core 的 Nat.add / Nat.mul 对哪个参数递归？	第二个参数。所以只有字面量在右边时才有定义层面的计算（4.33 与 4.36 实测一致）
+n + 0 = n 和 0 + n = n，哪个能 rfl？	n + 0 = n 能（0 在递归参数位）；0 + n = n 卡住，需 Nat.zero_add n 或 omega
+a + b = b + a 为什么 rfl 永远不行？	它是归纳定理（数学事实），不是定义展开能算出的计算；证它必须用归纳或 omega
+double n = n + n（def double n := 2 * n）的三种证法？	Nat.two_mul n<br>或 simp only [double]; omega<br>或 simp [double, Nat.two_mul]
+omega 会展开用户定义的 def 吗？	不会。omega 把 double n 等未知项当不透明原子；要先 simp only [double] 让算术可见
+为什么 (p : Prop) 时 h1 = h2（同一命题的两个证明）rfl 直接过？	证明无关（proof irrelevance）：同命题的任意两个证明定义相等
+(fun x => f x) = f 为什么 rfl 能过？	η-规则：函数与其 η-展开定义相等
+(fun x => x + f x) = (fun x => f x + x) 为什么 rfl 不行？怎么证？	化简后卡在点上的算术；需 funext x 拆成点态等式再证（如 omega）
+判断 rfl 边界的第一手证据是什么命令？	#print Nat.add —— 直接看到定义对哪个参数递归，立刻知道哪些方向的等式能算出来
+#
+# ── 四、宇宙与 Prop 特权 ──
+#
+Prop 等于哪个 Sort？	Prop = Sort 0
+Type u 等于哪个 Sort？裸 Type 呢？	Type u = Sort (u + 1)；裸 Type = Type 0 = Sort 1
+Prop 自己的类型是什么？Type u 的呢？	Prop : Type；Type u : Type (u+1)。没有 Type : Type（Girard 悖论），宇宙必须无限上爬
+Prop 的三条特权？	① 证明无关 ② 大消去限制（默认只能消去到 Prop）③ 运行时擦除
+为什么 h : p ∨ q 不能 match 出数据（如 Nat）？	Or 有两个构造子，"走了哪个分支"本身就是信息；若允许消去到数据，配合证明无关可推出 0 = 1
+命题能当"值"传参吗？	能：example (p q : Prop) 把命题作为对象传递——因为 Prop : Type，命题是 Type 世界的居民
+#
+# ── 五、绑定与声明 ──
+#
+{n : Nat} 与 (n : Nat) 的选用规则？	能从其他参数或目标的类型推断出来 → 隐式 {}；是讨论主角或推不出来 → 显式 ()
+@and_comm 是什么？	临时把全部隐式参数变显式的逃逸口：@and_comm p q h
+隐式参数推断失败时报错长什么样？	"failed to unify / don't know how to synthesize implicit argument"类——说明信息真的不在其他类型里
+example 为什么不需要名字？	它完整过内核类型检查，但不进环境、事后不可引用；名字的用途就是被引用
+def 与 theorem 的本质区别？	def 定义"是什么"：透明、可计算、可 δ-展开；theorem 证明"成立"：证明被擦除，资产是它的类型（陈述）
+使用定理时，用的是它的什么？	类型（陈述），不是证明内容。Nat.two_mul n 可用是因为其类型 2 * n = n + n 恰好是目标
+sorry 是什么？混进来后如何自查？	占位假证明：编译通过但告警；#print axioms foo 输出出现 sorryAx 即暴露
+core 允许的三大标准公理？	propext（命题外延）、Quot.sound（商类型）、Classical.choice（经典选择）
+variable (p q : Prop) 的作用？	预声明形参，自动插入后续每条声明，免去逐行重复写绑定（ch2 §2.6）
+#
+# ── 六、经典逻辑 ──
+#
+构造逻辑里写不出来的命题（举三例）？	p ∨ ¬p（排中）；¬¬p → p；((p → q) → p) → p（Peirce 定律）；另有德摩根一半 ¬(p ∧ q) → ¬p ∨ ¬q
+Classical.em 的类型？	∀ (p : Prop), p ∨ ¬p（排中律：对任意命题的非可计算全知）
+Classical.byContradiction 的类型？	(¬p → False) → p（反证法）
+什么时候必须用经典推理？	目标本身非构造（如 ¬¬p → p）、要对无 Decidable 实例的命题分情况、要证"存在"但给不出见证人
+可计算版的排中律是什么？	Decidable 实例 + decide（如 by decide 证 2 + 2 = 4）；不依赖公理
+用了 Classical 的代价？	证明依赖 Classical.choice 公理（#print axioms 可见），且不再对应可运行程序
+#
+# ── 七、语法细节 ──
+#
+p → q → r 怎么结合？	右结合：p → (q → r)。多参函数柯里化；"假设列表"就是连续应用
+一元/二元逻辑运算符的优先级排序？	¬ 高于 ∧ 高于 ∨ 高于 →
+p ∧ q → r 读作？	(p ∧ q) → r（→ 优先级最低，常需要括号的是另一侧）
+⟨a, b⟩（匿名构造子）什么时候能用？	期望类型可从上下文推断、且是单构造子类型（And、Iff、Exists、Eq、True）；对 Or 不适用——两构造子必须点名 Or.inl / Or.inr
+h : p ∨ q 有 .left 之类的投影吗？	没有。两个构造子 → 信息不在项里 → 只能 Or.elim h f g 两支全覆盖
+Iff 的两个消去投影叫什么？	mp（modus ponens，正向 p → q）与 mpr（反向 q → p）
+¬(p ∧ ¬p) 的 term 证明（一行）？	fun h => h.right h.left<br>（h.right : ¬p 吃掉 h.left : p，得 False）
+(p → q → r) → (p ∧ q → r) 的 term 证明？	fun h hpq => h hpq.left hpq.right<br>（h 柯里化，把两个投影分别喂进去）
+Or.elim 的三个参数是什么？	Or.elim h f g：h : p ∨ q（证据）、f : p → r（左支）、g : q → r（右支），得 r
+#
+# ── 八、数学史节点（Kline 册子；细节以书自查为准，见 kline_ch1-4_dossier.md §5）──
+#
+不可公度性的发现对希腊数学造成了什么纲领级后果？	希腊人退守几何量：只有量（magnitude）能安全容纳无理比，"数"降格为自然数，代数被译成几何，《原本》里数与量严格分家——这个格局延续到 19 世纪戴德金/魏尔斯特拉斯才反转
+欧多克索斯比例论（欧几里得卷 V）的核心思想是什么？为什么重要？	用前运算等价定义"比"：a:b = c:d ⟺ ∀ m n, m·a > n·b ↔ m·c > n·d——绕开"能否通约"重建全部比例理论；本质是戴德金分割的古代原型，两千年后闭环
+《几何原本》的公理体系结构是什么？与你在 Lean 里做的事有什么关系？	定义/公设/共同概念三分 + 五公设；第五公设（平行）的非显然性引发两千年补证尝试，最终爆发为非欧几何。公理化方法 = Lean 的日常：陈述固定、推导受强制——差别只在古希腊没有 kernel
